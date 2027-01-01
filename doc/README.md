@@ -2,7 +2,7 @@
 
 ## Rules (mandatory)
 - [architecture](rules/architecture.md): reusability, configurability, no hardcoded facts; "Idiomatic Go" section
-- [testing](rules/testing.md): test strategy and commands
+- [testing](rules/testing.md): test strategy and commands; "Law tests" section covers `internal/lawtest` (stateful property runner, `LAW_SEED`/`LAW_RUNS`/`LAW_RANDOM`)
 - [specs](rules/specs.md): spec-first workflow and format
 
 ## Specs
