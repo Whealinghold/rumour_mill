@@ -132,7 +132,10 @@ func (s *Store) add(f Fact) (Fact, AddResult, error) {
 		return f, AddResult{}, fmt.Errorf("%w: %q holds (%q, %q), got (%q, %q)",
 			ErrIdentityMismatch, f.ID, existing.Type, existing.Subject, f.Type, f.Subject)
 	}
-	if s.merge(existing, f, s.rank) == Replace {
+	// An existing copy that has already expired at the incoming Observed tick
+	// is dead weight: the incoming copy replaces it without asking the policy.
+	lapsed := existing.Expiry != nil && *existing.Expiry <= f.Observed && (f.Expiry == nil || *f.Expiry > f.Observed)
+	if lapsed || s.merge(existing, f, s.rank) == Replace {
 		s.facts[f.ID] = f
 		res.Outcome = Replaced
 	}
@@ -199,7 +202,7 @@ func (s *Store) Find(q Query, now Tick) []Fact {
 		case q.Type != "" && f.Type != q.Type,
 			q.Subject != "" && f.Subject != q.Subject,
 			len(q.Sources) > 0 && !slices.Contains(q.Sources, f.Source),
-			f.Confidence < floor,
+			!(f.Confidence >= floor), // written so a NaN floor matches nothing
 			expired(f, now):
 			continue
 		}
