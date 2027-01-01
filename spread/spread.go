@@ -36,7 +36,9 @@ type Config struct {
 	// MaxHops is the most hops a delivered copy may have travelled; 0 = unlimited.
 	MaxHops int `json:"max_hops" yaml:"max_hops"`
 	// ReceivedKind is the source kind stamped on delivered copies. It should be a
-	// kind the listeners' stores rank.
+	// kind the listeners' stores rank, at or below their first-hand kinds: Spread
+	// does not check ranks, so a ReceivedKind that outranks a listener's first-hand
+	// source lets a relayed copy replace that fact (see Spread).
 	ReceivedKind string `json:"received_kind" yaml:"received_kind"`
 	// SkipBackToSource stops a listener being told a fact that came from them.
 	SkipBackToSource bool `json:"skip_back_to_source" yaml:"skip_back_to_source"`
@@ -197,8 +199,9 @@ func (k SkippedListeners) Each(f func(reason string, n int)) {
 // confidence drops the delivery; confidence above 1 is clamped.
 //
 // Treat the Encounter, including Encounter.Fact.Prov.Premises, as read-only:
-// the premises slice is shared across the deliveries of one Spread call, and
-// this is documented, not enforced. Age is e.Now - e.Fact.Observed. A panic
+// the premises slice of the teller's fact is shared across the deliveries of one
+// Spread call, and this is documented, not enforced. The delivered copy itself
+// carries no Premises (they are not forwarded), and a transform cannot add any. Age is e.Now - e.Fact.Observed. A panic
 // propagates. Transform is called synchronously on the caller's goroutine and is
 // not safe for concurrent use against a shared store: Spread is not (spec A6),
 // so the caller serialises Spread calls and any state the transform touches.
@@ -341,9 +344,13 @@ func New(cfg Config, opts ...Option) (*Spreader, error) {
 // confidence is below MinConfidence. The store's normal merge rules decide
 // whether the copy is kept. The teller's store is never modified.
 //
-// Rumours cannot loop forever: a relayed copy never outranks the original, and
+// Rumours cannot loop forever, provided ReceivedKind ranks at or below the
+// listeners' first-hand kinds (the defaults do: observed 3, relayed 2) and no
+// Transform raises confidence: a relayed copy then never outranks the original,
 // confidence only falls, so in a ring of holders the facts settle and stop
-// changing.
+// changing. Spread does not check ranks. If ReceivedKind outranks a listener's
+// first-hand source, the store's merge rules let the relayed copy replace that
+// first-hand fact; at equal rank it replaces it only with a higher confidence.
 //
 // Store errors are joined into the returned error; deliveries already made
 // stay (Spread is not transactional).

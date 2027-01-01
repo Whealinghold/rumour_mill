@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"slices"
 	"time"
 
@@ -404,6 +405,9 @@ func (e *Engine) fire(store *knowledge.Store, r Rule, now knowledge.Tick) []know
 		}
 		if r.Produces.TTL > 0 {
 			expiry := now + knowledge.Tick(r.Produces.TTL)
+			if expiry < now { // int64 overflow: saturate rather than expire at once
+				expiry = math.MaxInt64
+			}
 			f.Expiry = &expiry
 		}
 		out = append(out, f)
