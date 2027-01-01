@@ -70,7 +70,7 @@ eng, _ := infer.New(cfg.Infer, doc.Inference)
 ## 3. Loading semantics
 
 - **Overlay.** `Load` decodes into a `Document` whose `Config` was pre-filled with `DefaultConfig()`: a field present in the file replaces the default, an absent one keeps it, and an explicit zero (`max_hops: 0`) is distinguishable from omission.
-- **Maps replace.** `knowledge.source_ranks`, if present, replaces the default map entirely. `knowledge.fade.half_lives` follows the same decoding, but its default is an empty map, so merging into it and replacing it give the same result and `declare` needs no special case. Fading stays off until a half-life is set (`forget_below` alone does nothing).
+- **Maps replace.** `knowledge.source_ranks`, if present, replaces the default map entirely; a `null` value counts as absent and keeps the default. `knowledge.fade.half_lives` follows the same decoding, but its default is an empty map, so merging into it and replacing it give the same result and `declare` needs no special case. Fading stays off until a half-life is set (`forget_below` alone does nothing).
 - **Embedded section.** `declare.RulesConfig` embeds `rules.Config` (`json:",inline" yaml:",inline"`), so `on_action_error` and `default_priority` sit side by side under `rules:`. Unknown keys are rejected there too.
 - **Decoders.** A nil `Decoder` means `JSONDecoder`, which also rejects trailing data after the document. A custom decoder starts from the defaults like any other.- **Unknown keys are errors** (`DisallowUnknownFields` in `JSONDecoder`, `KnownFields(true)` in the YAML example). A misspelt tunable fails loudly.
 - **Version.** `version` is required and must be `1`, else `ErrUnsupportedVersion`.
@@ -84,6 +84,7 @@ eng, _ := infer.New(cfg.Infer, doc.Inference)
 
 1. `spread.received_kind` must be a key of `knowledge.source_ranks`.
 2. `infer.derived_kind` must be a key of `knowledge.source_ranks`.
+3. `spread.received_kind` must not be ranked strictly above every other kind in `knowledge.source_ranks`. Otherwise a relayed copy would overwrite a listener's first-hand fact. A tie is allowed, and so is a map with a single kind.
 
 An unranked kind silently gets `unranked_rank`, almost always a typo in a hand-edited file. No ordering is enforced between `spread.min_confidence` and `spread.min_source_confidence`.
 

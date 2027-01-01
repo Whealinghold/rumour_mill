@@ -2,9 +2,11 @@ package declare
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -140,26 +142,49 @@ func (a Args) Unknown(allowed ...string) error {
 	return fmt.Errorf("%w: unknown argument(s) %s", ErrBadArgs, strings.Join(extra, ", "))
 }
 
-func toFloat(v any) (float64, bool) {
-	var f float64
+// number returns v as a float64 when it is a number of any int, uint or float
+// kind or a json.Number. The result may be NaN or infinite; a json.Number that
+// is not a number at all is NaN.
+func number(v any) (float64, bool) {
 	switch x := v.(type) {
 	case float64:
-		f = x
+		return x, true
 	case float32:
-		f = float64(x)
+		return float64(x), true
 	case json.Number:
-		var err error
-		if f, err = x.Float64(); err != nil {
-			return 0, false
+		f, err := x.Float64()
+		if err != nil && !errors.Is(err, strconv.ErrRange) {
+			return math.NaN(), true
 		}
-	default:
-		n, ok := toInt(v)
-		if !ok {
-			return 0, false
-		}
-		f = float64(n)
+		return f, true
+	case int:
+		return float64(x), true
+	case int8:
+		return float64(x), true
+	case int16:
+		return float64(x), true
+	case int32:
+		return float64(x), true
+	case int64:
+		return float64(x), true
+	case uint:
+		return float64(x), true
+	case uint8:
+		return float64(x), true
+	case uint16:
+		return float64(x), true
+	case uint32:
+		return float64(x), true
+	case uint64:
+		return float64(x), true
 	}
-	return f, !math.IsNaN(f) && !math.IsInf(f, 0)
+	return 0, false
+}
+
+// toFloat is number restricted to finite values.
+func toFloat(v any) (float64, bool) {
+	f, ok := number(v)
+	return f, ok && !math.IsNaN(f) && !math.IsInf(f, 0)
 }
 
 func toInt(v any) (int64, bool) {
@@ -191,6 +216,9 @@ func toInt(v any) (int64, bool) {
 	case json.Number:
 		if n, err := x.Int64(); err == nil {
 			return n, true
+		}
+		if !strings.ContainsAny(string(x), ".eE") { // a plain integer that Int64 refused is out of range
+			return 0, false
 		}
 		f, err := x.Float64()
 		if err != nil {
