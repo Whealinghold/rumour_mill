@@ -47,7 +47,7 @@ func DefaultHopBuckets() []float64        // [1, 2, 3, 4, 5, 6, 8, 10, 15, 20]
 func DefaultConfidenceBuckets() []float64 // [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1]
 ```
 
-`New` takes the registerer or meter the caller already has: no globals, no default registry. It returns an error when registration or instrument creation fails (for example the same registerer used twice), when a bucket list is empty, contains NaN or Inf, or is not strictly increasing, and when `WithSourceKinds` contains the empty string. Duplicate source kinds, and the literal `other`, are accepted and deduplicated. The OTel adapter uses the metrics API only; the caller owns the SDK, reader and exporter. OTel histograms use `metric.WithExplicitBucketBoundaries` with the same buckets (a caller's SDK view may still override them). `WithSourceKinds` copies its argument.
+`New` takes the registerer or meter the caller already has: no globals, no default registry. It returns an error when registration or instrument creation fails (for example the same registerer used twice), when a bucket list is empty, contains NaN or Inf, or is not strictly increasing, and when `WithSourceKinds` contains the empty string. Duplicate source kinds, and the literal `other`, are accepted and deduplicated. The OTel adapter uses the metrics API only; the caller owns the SDK, reader and exporter. OTel histograms use `metric.WithExplicitBucketBoundaries` with the same buckets (a caller's SDK view may still override them). `WithSourceKinds` and the three bucket options copy their slice argument when the option is built, so the caller may reuse or change the slice before `New` runs without affecting it.
 
 ## 3. Wiring
 

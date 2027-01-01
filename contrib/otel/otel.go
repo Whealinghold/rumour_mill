@@ -60,6 +60,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -101,24 +102,28 @@ type Option func(*options)
 
 // WithSourceKinds sets the known fact source kinds for the source label of
 // rumour.fact.adds; any other source is reported as "other". The argument is
-// copied. An empty kind makes New fail.
+// copied when the option is built. An empty kind makes New fail.
 func WithSourceKinds(kinds ...string) Option {
-	return func(o *options) { o.kinds = append([]string(nil), kinds...) }
+	kinds = slices.Clone(kinds) // copy now: the caller may reuse its slice before New runs
+	return func(o *options) { o.kinds = kinds }
 }
 
 // WithDurationBuckets overrides the duration histogram boundaries (seconds).
 func WithDurationBuckets(seconds ...float64) Option {
-	return func(o *options) { o.duration = append([]float64(nil), seconds...) }
+	seconds = slices.Clone(seconds)
+	return func(o *options) { o.duration = seconds }
 }
 
 // WithHopBuckets overrides the delivered-hops histogram boundaries.
 func WithHopBuckets(hops ...float64) Option {
-	return func(o *options) { o.hops = append([]float64(nil), hops...) }
+	hops = slices.Clone(hops)
+	return func(o *options) { o.hops = hops }
 }
 
 // WithConfidenceBuckets overrides the delivered-confidence histogram boundaries.
 func WithConfidenceBuckets(c ...float64) Option {
-	return func(o *options) { o.confidence = append([]float64(nil), c...) }
+	c = slices.Clone(c)
+	return func(o *options) { o.confidence = c }
 }
 
 func checkBuckets(name string, b []float64) error {
@@ -436,6 +441,8 @@ func (m *Metrics) Rules() rules.Hooks {
 			res := "not_found"
 			if e.Removed {
 				res = "removed"
+			}
+			if e.Removed || e.Count > 0 { // skip unknown layers: the label stays bounded
 				m.rulesRegistered.Record(ctx, int64(e.Count), metric.WithAttributes(attribute.String("layer", e.Layer)))
 			}
 			m.rulesUnregister.Add(ctx, 1, attr("result", res))
