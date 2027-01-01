@@ -8,13 +8,33 @@ versions may break compatibility.
 ## [Unreleased]
 
 ### Changed
+- `declare.Config.Validate` rejects a `spread.received_kind` that is ranked strictly above every other kind in `knowledge.source_ranks`, because a relayed copy would then overwrite first-hand facts.
+- `declare` no longer keeps package-level tables: the reserved combinator names and the fixed argument names of `knows` and `add_fact` are returned by functions.
+- `knowledge.MergePolicy` doc: a policy must treat both facts as read-only. A law pins that `OnAdd` and `OnAddError` receive copies.
+- `knowledge.Store.Add`: an existing fact that is already expired at the incoming fact's `Observed` tick is replaced by the incoming copy without consulting the `MergePolicy`. A derived fact with a `TTL` is now found again after it lapses while its premises still hold, and a re-told fact refreshes a lapsed copy.
+- `infer`: a rule `TTL` large enough to overflow `now + TTL` now saturates the derived fact's `Expiry` at the largest tick instead of wrapping to a past tick and expiring it at once.
+- `knowledge.Store.Find`: a `Query.MinConfidence` of NaN now matches no fact (it used to match every fact, because the floor was tested with `<`). Other out-of-range floors are not clamped: above 1 matches nothing, below 0 matches everything. The spec states the comparison as `confidence >= floor`.
+- `spread`: documented, without changing behaviour, when gossip settles (`ReceivedKind` ranks at or below the listeners' first-hand kinds, no confidence-raising `Transform`, unbounded stores; `Spread` does not check ranks) and that delivered copies carry no `Premises`, so the shared slice in the `Transform` doc is the teller's `Encounter.Fact.Prov.Premises`. Behavioural laws for the package are in `spread/laws_test.go`.
 - `spread` now resets `FadedAt` to 0 on the listener's copy of a delivered fact; the teller's fact keeps its own.
 - Breaking: `spread.Spreader.Transform` now has the named type
   `spread.Transform`, `func(e Encounter, delivered knowledge.Fact) knowledge.Fact`.
   Migrate with a one-line wrapper: `func(_ spread.Encounter, f knowledge.Fact) knowledge.Fact { return old(f) }`.
 - Unreleased-API change: `Bindings.OnAdd`, `Bindings.Logger` and `declare.ChainOnAdd` (and the adapters' `Mismatch()` and `OnAdd`) were removed before any release. Observe adds at the store with `knowledge.WithHooks` / `knowledge.WithLogger`, which also sees spread deliveries and inference; mismatches come from `spread.Result.HolderMismatches`.
 
+### Fixed
+- `contrib/prometheus` and `contrib/otel`: `WithSourceKinds`, `WithDurationBuckets`, `WithHopBuckets` and `WithConfidenceBuckets` now copy their slice argument when the option is built, as documented. They used to copy it inside `New`, so a caller who reused or changed the slice in between changed the metrics, or made `New` fail. `rumourprom` no longer keeps the duration label list in a package-level variable.
+- `declare.Args.Float` now accepts a `uint` or `uint64` above `math.MaxInt64`, and the attribute conditions treat such a value as the number it is (it equalled nothing before).
+- `declare.Args.Int` rejects a `json.Number` plain integer outside the `int64` range instead of clamping it to the nearest bound.
+- Attribute equality: infinities are equal across float widths and `json.Number`, and a `json.Number` that is not a number (`NaN`, `abc`) equals nothing, itself included.
+- `Catalog.RegisterKnowledgeOps` is all-or-nothing: if `add_fact` was already taken, `knows` is no longer left registered.
+- `contrib/otel`: an `Unregister` that found nothing in a layer that still has rules now sets `rumour.rules.registered` for that layer, as the Prometheus adapter already did (it used to set the gauge only when a rule was removed).
+
 ### Added
+- Adapter laws (`contrib/prometheus/laws_test.go`, `contrib/otel/laws_test.go`, shared scenario in `scenario_test.go`): L53-L58 and H36, including a tally of every series against the core's own results and a check of the exposed metrics against the spec table. Repo-wide laws L60 (no `init`, no mutable package state) and L61 (concurrency stated on exported types; `Default...` constructors return fresh values) in `laws_test.go`.
+- Law tests for `knowledge`, `spread` and `infer` (`knowledge/laws_test.go`, `spread/laws_test.go`, `infer/laws_test.go`): merge, eviction, expiry, fade, settling, filtering, transforms, inference soundness, monotonicity and accounting.
+- `declare/laws_test.go`: behavioural laws H31-H34, H37, H38, L43-L52 and L59 for the declarative loader.
+- `internal/lawtest`: tests-only stateful property-test runner (seeded sequences, shrinking, replay by `LAW_SEED`, `WithMinSteps` vacuity guard that draws more sequences until the minimum is met).
+- Law tests (`rules/laws_test.go`, `logic/laws_test.go`) protect the documented behaviour of `rules` and `logic`: model-based registry, ordering, stop and error policies, `Unmatched`, layer accounting, scope keys, observers, concurrency, and the combinators. The `rules` spec now states the error-stop `Result.Stopped` value and when a re-entrant `Register` or `Unregister` takes effect more exactly; no behaviour changed.
 - Observability, all optional and no-op by default; core stays standard-library only (`log/slog` for logging). Every hook is synchronous and read-only, and repeatable options chain (run in the order given, nil ignored):
   - `knowledge.Hooks` (`OnAdd(f, r)` after every successful `Store.Add` from any caller: `add_fact`, spread delivery, inference; `OnFade(r)` after every `Fade`; see the gap closure below for later changes), `knowledge.WithHooks`, `knowledge.WithLogger` (Warn when an Add evicts facts, Debug summary per Fade).
   - `spread.Hooks.OnSpread(Result, error)` with the joined store errors, `spread.WithHooks`, `spread.WithLogger` (Debug summary per call, one Warn per call when holders mismatched), `spread.Result.HolderMismatches`, and `spread.OnMismatch` (a `TypedOption` for `Typed` and `TypedTransform`).
