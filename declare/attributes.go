@@ -197,17 +197,16 @@ func attrSame[C any](a Args, sides []string, look func(C, string, string) (any, 
 	}, nil
 }
 
-// attrEqual compares two attribute values: numbers by float64 value, anything
-// else with ==. Uncomparable values are unequal, never a panic.
+// attrEqual compares two attribute values: numbers (including json.Number, and
+// so NaN, which equals nothing) by float64 value, anything else with ==.
+// Uncomparable values are unequal, never a panic.
 //
 // shortcut: integers above 2^53 lose precision under float64 normalisation;
 // upgrade only if a consumer reports it.
 func attrEqual(a, b any) (eq bool) {
-	if x, ok := toFloat(a); ok {
-		if y, ok := toFloat(b); ok {
-			return x == y
-		}
-		return false
+	if x, ok := number(a); ok {
+		y, ok := number(b)
+		return ok && x == y
 	}
 	if a == nil || b == nil {
 		return a == nil && b == nil

@@ -43,6 +43,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -56,9 +57,6 @@ import (
 
 // otherSource is the source label for every kind not given to WithSourceKinds.
 const otherSource = "other"
-
-// Operation labels of rumour_operation_duration_seconds.
-var ops = []string{"spread", "infer_run", "fade", "prune", "rules_process", "store_find"}
 
 // Option configures New. Options are applied in order and are not safe for
 // concurrent use; they run once, inside New.
@@ -87,27 +85,31 @@ func DefaultConfidenceBuckets() []float64 {
 
 // WithSourceKinds lists the fact source kinds that get their own source label
 // on rumour_fact_adds_total; every other kind is labelled "other". The
-// argument is copied. The empty string is rejected by New.
+// argument is copied when the option is built. The empty string is rejected by New.
 func WithSourceKinds(kinds ...string) Option {
-	return func(o *options) { o.kinds = append([]string(nil), kinds...) }
+	kinds = slices.Clone(kinds) // copy now: the caller may reuse its slice before New runs
+	return func(o *options) { o.kinds = kinds }
 }
 
 // WithDurationBuckets overrides the duration histogram buckets (seconds). The
-// argument is copied; New rejects an empty, non-finite or non-increasing list.
+// argument is copied when the option is built; New rejects an empty, non-finite or non-increasing list.
 func WithDurationBuckets(seconds ...float64) Option {
-	return func(o *options) { o.duration = append([]float64{}, seconds...) }
+	seconds = slices.Clone(seconds)
+	return func(o *options) { o.duration = seconds }
 }
 
 // WithHopBuckets overrides the delivered-hops histogram buckets. The argument
-// is copied; New rejects an empty, non-finite or non-increasing list.
+// is copied when the option is built; New rejects an empty, non-finite or non-increasing list.
 func WithHopBuckets(hops ...float64) Option {
-	return func(o *options) { o.hops = append([]float64{}, hops...) }
+	hops = slices.Clone(hops)
+	return func(o *options) { o.hops = hops }
 }
 
 // WithConfidenceBuckets overrides the delivered-confidence histogram buckets.
-// The argument is copied; New rejects an empty, non-finite or non-increasing list.
+// The argument is copied when the option is built; New rejects an empty, non-finite or non-increasing list.
 func WithConfidenceBuckets(c ...float64) Option {
-	return func(o *options) { o.confid = append([]float64{}, c...) }
+	c = slices.Clone(c)
+	return func(o *options) { o.confid = c }
 }
 
 func checkBuckets(name string, b []float64) error {
@@ -259,7 +261,8 @@ func New(reg prometheus.Registerer, opts ...Option) (*Metrics, error) {
 	}
 	m.unregs.WithLabelValues("removed")
 	m.unregs.WithLabelValues("not_found")
-	for _, op := range ops {
+	// Operation labels of rumour_operation_duration_seconds.
+	for _, op := range []string{"spread", "infer_run", "fade", "prune", "rules_process", "store_find"} {
 		m.dur.WithLabelValues(op)
 	}
 

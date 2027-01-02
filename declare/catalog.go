@@ -26,8 +26,14 @@ type Node struct {
 	Else *Node  `json:"else,omitempty" yaml:"else,omitempty"`
 }
 
-// reserved are the combinator names; callers cannot register them.
-var reserved = map[string]bool{"all": true, "any": true, "not": true, "seq": true, "if": true}
+// reserved reports whether name is a combinator name; callers cannot register those.
+func reserved(name string) bool {
+	switch name {
+	case "all", "any", "not", "seq", "if":
+		return true
+	}
+	return false
+}
 
 // Catalog maps names to factories for conditions and actions over a
 // caller-defined context type C. Conditions and actions have separate
@@ -52,7 +58,7 @@ func checkName(name string, taken bool) error {
 	switch {
 	case name == "":
 		return fmt.Errorf("%w: empty name", ErrBadName)
-	case reserved[name]:
+	case reserved(name):
 		return fmt.Errorf("%w: %q is a reserved combinator", ErrDuplicateName, name)
 	case taken:
 		return fmt.Errorf("%w: %q", ErrDuplicateName, name)

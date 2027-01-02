@@ -36,9 +36,10 @@ type Encounter struct {
 // Source, Prov, Observed and Private (and FadedAt, which is reset to zero on
 // the copy) are restored afterwards, so a transform cannot change what a fact
 // is or forge its origin. Treat the Encounter, including
-// Encounter.Fact.Prov.Premises, as read-only: the premises slice is shared
-// across the deliveries of one Spread call, and this is documented, not
-// enforced. Age is e.Now - e.Fact.Observed: ticks since the teller acquired or
+// Encounter.Fact.Prov.Premises, as read-only: the premises slice of the teller's
+// fact is shared across the deliveries of one Spread call, and this is
+// documented, not enforced. The delivered copy itself carries no Premises (they
+// are not forwarded) and a transform cannot add any. Age is e.Now - e.Fact.Observed: ticks since the teller acquired or
 // last upgraded the fact, not since the original event. A panic propagates.
 // Transform is called synchronously on the caller's goroutine. It is not safe for
 // concurrent use against a shared store.
@@ -183,7 +184,7 @@ func (c Config) Validate() error
 | `MinConfidence` | `0.2` | After decay and transform, a copy below this is not delivered. |
 | `MinSourceConfidence` | `0.3` | A teller only offers facts at or above this. Separate from `MinConfidence`: a fact must be fairly sure to be told but may arrive weak. |
 | `MaxHops` | `0` | Maximum `Prov.Hops` a delivered copy may have; `0` = unlimited. A fact whose `Hops >= MaxHops` is not offered. |
-| `ReceivedKind` | `"relayed"` | Source kind stamped on delivered copies; must be ranked by the caller's store config. |
+| `ReceivedKind` | `"relayed"` | Source kind stamped on delivered copies; must be ranked by the caller's store config, at or below the first-hand kinds (see "Settling" in A4). |
 | `SkipBackToSource` | `true` | Don't tell a listener a fact whose `Prov.From` is that listener (stops echo). |
 
 ## A4. Behaviour: `Spread(teller, listeners, now)`
@@ -200,6 +201,8 @@ func (c Config) Validate() error
 4. The teller's store is never modified.
 
 The teller's facts are read once up front; listener stores are written one at a time. Decay is per hop, not per time.
+
+**Settling.** Repeated rounds of `Spread` over any ring or mesh of holders stop changing the stores after a bounded number of rounds: a delivery only changes a store when the merge policy prefers the copy, confidence only falls per hop, and `MaxHops`, `MinConfidence` and `MinSourceConfidence` only cut paths. This holds while `ReceivedKind` ranks at or below the first-hand kinds in the listeners' stores (the defaults: `observed` 3, `relayed` 2), stores are unbounded (`MaxFacts` 0), and no `Transform` raises confidence. `Spread` does not check ranks (it does not see the listener's `Config`). Under that condition a listener's first-hand fact of a higher rank is never replaced by a relayed copy; at equal rank only by one with a higher confidence. If `ReceivedKind` outranks a first-hand source, a relayed copy replaces that first-hand fact; this is configuration, not a fault, and the merge rules of the listener's store decide. Premises are never forwarded: the delivered copy has none, although `Encounter.Fact.Prov.Premises` (the teller's fact) is visible to filters and the `Transform` and is shared across the deliveries of one call (read-only).
 
 ## A5. Error cases
 
@@ -373,11 +376,11 @@ Rules are immutable after `New`. Each pass:
    - **Matching.** A fact satisfies a requirement if its `Type` equals `Type`, confidence ≥ the requirement's floor, source kind is in `Sources` (if non-empty), and, for a fixed `Subject`, its subject equals it.
    - **Binding.** Requirements with empty `Subject` share one **bound subject** `s`: each must be satisfied by a fact with subject `s`. Fixed-subject requirements are checked independently of `s`.
    - **Candidates.** With no unbound requirement the only candidate is `Produces.Subject` (validation guarantees it is set). Otherwise candidates are the subjects of facts satisfying any one unbound requirement, deduplicated, ascending. The rule fires for each candidate satisfying every unbound and every fixed requirement.
-   - **Producing.** `Type`, `Private`, `Payload` from the product; `Subject = Produces.Subject` if set, else `s`; `ID = IDPrefix:ruleID:subject`; `Source = DerivedKind`; `Confidence = Rule.Confidence`; `Observed = now`; `Expiry = now + TTL` if `TTL > 0`; `Prov = {Premises: sorted IDs of the best matching fact per requirement}` (best = highest confidence, ties ascending ID).
+   - **Producing.** `Type`, `Private`, `Payload` from the product; `Subject = Produces.Subject` if set, else `s`; `ID = IDPrefix:ruleID:subject`; `Source = DerivedKind`; `Confidence = Rule.Confidence`; `Observed = now`; `Expiry = now + TTL` if `TTL > 0` (saturating at the largest tick instead of wrapping); `Prov = {Premises: sorted IDs of the best matching fact per requirement}` (best = highest confidence, ties ascending ID).
    - `store.Add(derived)`. Re-deriving an unchanged conclusion is a `Rejected` tie, so `Run` is idempotent.
 3. If a pass inserted or replaced nothing, stop. Otherwise continue to `MaxPasses`.
 
-A fixed-subject product with unbound premises yields the same ID for every candidate; the merge keeps the strongest. A derived fact does not track its premises: if one later expires, the derived fact stays until its own expiry. Use `TTL` if that matters.
+A fixed-subject product with unbound premises yields the same ID for every candidate; the merge keeps the strongest. A derived fact does not track its premises: if one later expires, the derived fact stays until its own expiry. Use `TTL` if that matters. Once a derived fact with a `TTL` has expired, a fresh derivation at a later tick overwrites the stale copy (the store replaces an existing fact that is expired at the incoming `Observed` tick), so while the premises hold the conclusion is found again without a `Prune`.
 
 Truncation example (office gossip, `MaxPasses = 2`): rules `a: late_report -> missed_deadline`, `b: missed_deadline -> team_stressed`, `c: team_stressed -> overtime_ban`. Pass 1 derives `missed_deadline`, pass 2 derives `team_stressed` and changes the store, and `MaxPasses` is reached, so `Result{Passes: 2, Truncated: true}`: `overtime_ban` is not derived until the next `Run` (or a higher `max_passes`). With `MaxPasses = 3` the third pass derives `overtime_ban`, still changed something, so `Truncated` is true again; `MaxPasses = 4` ends on a pass that changed nothing, `Truncated` false.
 

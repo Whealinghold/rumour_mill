@@ -48,6 +48,9 @@ func (c Config) Validate() error {
 	if _, ok := c.Knowledge.SourceRanks[c.Infer.DerivedKind]; !ok {
 		errs = append(errs, fmt.Errorf("%w: infer.derived_kind %q is not in knowledge.source_ranks", ErrInvalidConfig, c.Infer.DerivedKind))
 	}
+	if r, ok := c.Knowledge.SourceRanks[c.Spread.ReceivedKind]; ok && outranksAllOthers(c.Knowledge.SourceRanks, c.Spread.ReceivedKind, r) {
+		errs = append(errs, fmt.Errorf("%w: spread.received_kind %q outranks every other source kind, so a relayed copy would overwrite first-hand facts", ErrInvalidConfig, c.Spread.ReceivedKind))
+	}
 	return errors.Join(errs...)
 }
 
@@ -113,4 +116,20 @@ func Load(r io.Reader, decode Decoder) (Document, error) {
 		return Document{}, fmt.Errorf("%w: got %d, want 1", ErrUnsupportedVersion, doc.Version)
 	}
 	return doc, nil
+}
+
+// outranksAllOthers reports whether kind, ranked r, is ranked strictly above every
+// other kind in ranks. With no other kind it is false.
+func outranksAllOthers(ranks map[string]int, kind string, r int) bool {
+	others := false
+	for k, o := range ranks {
+		if k == kind {
+			continue
+		}
+		others = true
+		if o >= r {
+			return false
+		}
+	}
+	return others
 }

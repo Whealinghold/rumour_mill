@@ -84,7 +84,8 @@ const (
 )
 
 // MergePolicy decides what happens when incoming has the same ID as existing.
-// rank maps a source kind to its configured rank.
+// rank maps a source kind to its configured rank. A policy must treat both
+// facts as read-only: they share their Premises with the store.
 type MergePolicy func(existing, incoming Fact, rank func(source string) int) Decision
 
 // RankThenConfidence is the default MergePolicy: a higher-ranked source wins,

@@ -26,7 +26,7 @@ func (a Args) BoolOr(key string, def bool) (bool, error)
 func (a Args) Unknown(allowed ...string) error          // error naming any key not in allowed
 ```
 
-Getters return an error wrapping `ErrBadArgs` for a missing required key or wrong type. Factories should end with `a.Unknown(...)` so typos in data files fail loudly.
+Getters return an error wrapping `ErrBadArgs` for a missing required key or wrong type. `Float` accepts every finite number of any int, uint or float kind and `json.Number`, so a `uint64` above `math.MaxInt64` is a valid float; `Int` accepts only integral values inside the `int64` range, and a `json.Number` written as a plain integer outside that range (`9223372036854775808`) is rejected rather than rounded. The `...Or` getters return the default only when the key is absent: a key that is present with the wrong type (even `nil`) is an error. Factories should end with `a.Unknown(...)` so typos in data files fail loudly.
 
 ### Node
 
@@ -89,7 +89,7 @@ func DefaultArgNames() ArgNames                                  // discriminato
 func (c *Catalog[C]) RegisterKnowledgeOps(b Bindings[C]) error
 ```
 
-Registers exactly two names:
+Registers exactly two names, all-or-nothing (if either name is already taken, reserved or empty, neither is registered and the error is `ErrDuplicateName` or `ErrBadName`):
 
 | Name | Kind | Args | Behaviour |
 | --- | --- | --- | --- |
@@ -124,7 +124,7 @@ Registers exactly three conditions, named by `n` (wiring, not part of `Config` o
 | `attr_in` | `side`, `key`, `values` (non-empty list) | the attribute equals any of `values` |
 | `attr_same` | `side`, `key`, `other_side` (required); `other_key` default `key` | both attributes exist and are equal |
 
-Equality: numbers of any int, uint or float kind (and loaded JSON numbers) compare by float64 value, so integers above 2^53 lose precision; other values compare with `==`; values that cannot be compared (slices, maps, structs holding them) are never equal and never panic. A missing attribute (`Lookup` returns false) makes every condition false, so `not` over it is true. `side` is checked against `Sides` when the file loads. Registration is all-or-nothing: `ErrBadBindings` for missing `Sides`/`Lookup`, `ErrDuplicateName` for equal, taken or reserved names. The closures hold no mutable state.
+Equality: numbers of any int, uint or float kind (and loaded JSON numbers) compare by float64 value, so integers above 2^53 lose precision, a `uint64` above `math.MaxInt64` equals the same float, and infinities are equal across float widths; NaN equals nothing, and so does a `json.Number` that is not a number; other values compare with `==`; values that cannot be compared (slices, maps, structs holding them) are never equal and never panic. A missing attribute (`Lookup` returns false) makes every condition false, so `not` over it is true. `side` is checked against `Sides` when the file loads. Registration is all-or-nothing: `ErrBadBindings` for missing `Sides`/`Lookup`, `ErrDuplicateName` for equal, taken or reserved names. The closures hold no mutable state.
 
 ### Loading rules
 
@@ -166,7 +166,7 @@ Spreading filters are just conditions over `spread.Encounter`: build a `Catalog[
 
 ## 5. Testing
 
-Table tests cover every error above. `FuzzLoad` (arbitrary bytes through `Load`, `LoadRules`, the filter catalog and `infer.New`) and `FuzzNode` (arbitrary JSON through `Catalog.Condition`/`Action`) must never panic; a 25-second run of each found nothing. Attribute conditions are covered by `attributes_test.go`: registration and renaming, equality and missing-attribute semantics, load-time errors with paths, a race test, and `Example_attributes`.
+Table tests cover every error above. `FuzzLoad` (arbitrary bytes through `Load`, `LoadRules`, the filter catalog and `infer.New`) and `FuzzNode` (arbitrary JSON through `Catalog.Condition`/`Action`) must never panic; a 25-second run of each found nothing. `laws_test.go` states the behavioural laws as properties over random input (`internal/lawtest`): tree building against a reference interpreter, all-or-nothing rule loading, config round trips and defaults against `config.md`, `Args` numeric rules, catalog names, node shapes and error paths, strict `Load`, `add_fact` and `knows` against a reference store, and attribute equality over every pair of a value pool. Attribute conditions are covered by `attributes_test.go`: registration and renaming, equality and missing-attribute semantics, load-time errors with paths, a race test, and `Example_attributes`.
 
 ## 6. Worked examples
 

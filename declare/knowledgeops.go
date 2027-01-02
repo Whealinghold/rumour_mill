@@ -58,19 +58,21 @@ func (n ArgNames) resolved() ArgNames {
 	return n
 }
 
-var (
-	addFactBase = []string{"type", "source", "confidence", "ttl", "private", "per_event"}
-	knowsBase   = []string{"type", "about_subject", "min_confidence", "source"}
-)
+// addFactBase and knowsBase return fresh lists of the fixed arg names.
+func addFactBase() []string {
+	return []string{"type", "source", "confidence", "ttl", "private", "per_event"}
+}
+
+func knowsBase() []string { return []string{"type", "about_subject", "min_confidence", "source"} }
 
 // addFactArgs and knowsArgs are the only allow-lists of arg names. A rename
 // must not collide with a base arg of either action (the union rule), so a
 // future optional arg for one action can be added here without a new conflict.
 func addFactArgs(n ArgNames) []string {
-	return append(append([]string{}, addFactBase...), n.Discriminator, n.DiscriminatorFrom)
+	return append(addFactBase(), n.Discriminator, n.DiscriminatorFrom)
 }
 
-func knowsArgs(ArgNames) []string { return append([]string{}, knowsBase...) }
+func knowsArgs(ArgNames) []string { return knowsBase() }
 
 func (n ArgNames) validate() error {
 	opt := []string{n.Discriminator, n.DiscriminatorFrom}
@@ -78,7 +80,7 @@ func (n ArgNames) validate() error {
 		return fmt.Errorf("%w: ArgNames.Discriminator and DiscriminatorFrom are both %q", ErrBadBindings, opt[0])
 	}
 	for _, name := range opt {
-		for _, base := range append(append([]string{}, addFactBase...), knowsBase...) {
+		for _, base := range append(addFactBase(), knowsBase()...) {
 			if name == base {
 				return fmt.Errorf("%w: ArgNames %q collides with a base arg", ErrBadBindings, name)
 			}
@@ -106,7 +108,7 @@ func (n ArgNames) validate() error {
 //
 // Everything else a rule tests or does is registered by the caller. It returns
 // ErrBadBindings if a required binding is nil, or the errors of
-// RegisterCondition/RegisterAction.
+// RegisterCondition/RegisterAction. Either both names register or neither does.
 func (c *Catalog[C]) RegisterKnowledgeOps(b Bindings[C]) error {
 	if b.Store == nil || b.Now == nil || b.Subject == nil {
 		return fmt.Errorf("%w: Store, Now and Subject are required", ErrBadBindings)
@@ -125,10 +127,17 @@ func (c *Catalog[C]) RegisterKnowledgeOps(b Bindings[C]) error {
 		src[k] = v
 	}
 	b.Discriminators = src
-	if err := c.RegisterCondition("knows", func(a Args) (logic.Condition[C], error) { return knows(a, b) }); err != nil {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := checkName("knows", c.conds["knows"] != nil); err != nil {
 		return err
 	}
-	return c.RegisterAction("add_fact", func(a Args) (logic.Action[C], error) { return addFact(a, b) })
+	if err := checkName("add_fact", c.acts["add_fact"] != nil); err != nil {
+		return err
+	}
+	c.conds["knows"] = func(a Args) (logic.Condition[C], error) { return knows(a, b) }
+	c.acts["add_fact"] = func(a Args) (logic.Action[C], error) { return addFact(a, b) }
+	return nil
 }
 
 func knows[C any](a Args, b Bindings[C]) (logic.Condition[C], error) {

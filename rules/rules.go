@@ -145,7 +145,8 @@ type entry[C any] struct {
 // A Registry is safe for concurrent use. Register, Unregister take a write
 // lock; Process holds a read lock only while copying the matching rules and
 // runs no lock while caller code executes, so conditions and actions may call
-// Register or Unregister (the change applies from the next Process).
+// Register or Unregister (the change applies from the next Process for the layer
+// being walked; a later layer reads its rules when Process reaches it).
 type Registry[C any] struct {
 	cfg    Config
 	layers []Layer[C]
